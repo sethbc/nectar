@@ -11,9 +11,10 @@ submodules under `lib/`.
 
 ## Status
 
-Milestone 1 of the [build plan](docs/plan.md): the MPE note engine and a
-simple 8-voice synth (a saw through a low-pass filter) played from DIN MIDI.
-See [docs/playing.md](docs/playing.md) to try it.
+Milestone 2 of the [build plan](docs/plan.md): the MPE note engine and the
+full voice (two morphing oscillators and a sub, a 4-pole ladder filter, amp
+and filter envelopes) with one job per pot, played from DIN MIDI. See
+[docs/controls.md](docs/controls.md) to play it.
 
 ## Quick start
 
@@ -34,8 +35,9 @@ external-USB bootloader as Pollen.
 
 ## Layout
 
-- `src/` firmware. `note_engine.h` (MPE handling and voice allocation) and
-  `midi_message.h` don't use libDaisy, so they are tested on a computer.
+- `src/` firmware. `note_engine.h` (MPE handling and voice allocation),
+  `params.h` (the pots) and `dsp/` (oscillator and filter) don't use
+  libDaisy, so they are tested on a computer.
 - `tests/` host unit tests, run with `make test`.
 - `docs/` the build plan and how to play.
 

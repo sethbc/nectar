@@ -1,7 +1,9 @@
 /** Nectar: 8-voice MPE polysynth for the Daisy Seed3 Desktop DevKit
  *
- *  Milestone 1: the MPE note engine and a simple 8-voice synth, played from
- *  DIN MIDI. See docs/plan.md for the milestones.
+ *  Milestone 2: the full voice (two morphing oscillators and a sub, a
+ *  4-pole ladder filter, amp and filter envelopes) with one job per pot, on
+ *  top of milestone 1's MPE note engine. See docs/plan.md and
+ *  docs/controls.md.
  *
  *  Execution contexts:
  *  - MIDI receive interrupt (libDaisy): parses bytes into its event queue.
@@ -16,6 +18,7 @@
 #include "desktop_devkit.h"
 #include "midi_message.h"
 #include "note_engine.h"
+#include "params.h"
 #include "spsc_queue.h"
 #include "voice.h"
 
@@ -27,18 +30,10 @@ namespace
 constexpr size_t kNumVoices = 8;
 constexpr size_t kBlockSize = 48;
 
-// Pots (0-based indices), following the layout in docs/plan.md. Milestone
-// 1 wires up the four that the simple voice has.
-constexpr int kPotCutoff    = 2; // pot 3
-constexpr int kPotResonance = 3; // pot 4
-constexpr int kPotAttack    = 5; // pot 6
-constexpr int kPotRelease   = 6; // pot 7
-
 Hardware                    hw;
 nectar::NoteEngine<kNumVoices> engine;
-nectar::SimpleVoice         voices[kNumVoices];
-nectar::VoiceParams         params;
-daisysp::Limiter            limiter;
+nectar::SynthVoice          voices[kNumVoices];
+daisysp::Limiter            limiter[2];
 CpuLoadMeter                cpu_meter;
 nectar::SpscQueue<nectar::MidiMessage, 256> midi_in;
 volatile uint32_t           midi_dropped = 0;
@@ -82,12 +77,6 @@ bool ToMessage(const MidiEvent &e, nectar::MidiMessage *m)
     }
 }
 
-/** Pot value to seconds, on a curve so short times get most of the travel */
-float PotToTime(float v, float min_s, float max_s)
-{
-    return min_s + (max_s - min_s) * v * v * v;
-}
-
 void AudioCallback(AudioHandle::InputBuffer  in,
                    AudioHandle::OutputBuffer out,
                    size_t                    size)
@@ -100,12 +89,13 @@ void AudioCallback(AudioHandle::InputBuffer  in,
     while(midi_in.Pop(&m))
         engine.Process(m);
 
-    params.cutoff    = hw.pot[kPotCutoff].Value();
-    params.resonance = hw.pot[kPotResonance].Value();
-    params.attack    = PotToTime(hw.pot[kPotAttack].Value(), 0.001f, 4.f);
-    params.release   = PotToTime(hw.pot[kPotRelease].Value(), 0.005f, 8.f);
+    float pots[nectar::kNumPots];
+    for(int p = 0; p < nectar::kNumPots; p++)
+        pots[p] = hw.pot[p].Value();
+    const nectar::SynthParams params = nectar::ParamsFromPots(pots);
 
-    float mix[kBlockSize] = {};
+    float left[kBlockSize]  = {};
+    float right[kBlockSize] = {};
     for(size_t i = 0; i < kNumVoices; i++)
     {
         const nectar::Voice &v = engine.GetVoice(i);
@@ -116,14 +106,15 @@ void AudioCallback(AudioHandle::InputBuffer  in,
         vin.velocity = v.velocity;
         vin.pressure = engine.Pressure(i);
         vin.timbre   = v.timbre;
-        voices[i].Process(vin, params, mix, size);
+        voices[i].Process(vin, params, left, right, size);
         engine.SetSounding(i, voices[i].IsRunning());
     }
-    limiter.ProcessBlock(mix, size, 1.f);
+    limiter[0].ProcessBlock(left, size, 1.f);
+    limiter[1].ProcessBlock(right, size, 1.f);
     for(size_t i = 0; i < size; i++)
     {
-        out[0][i] = mix[i];
-        out[1][i] = mix[i];
+        out[0][i] = left[i];
+        out[1][i] = right[i];
     }
     held_voices = engine.HeldVoices();
     cpu_meter.OnBlockEnd();
@@ -138,14 +129,16 @@ int main(void)
     hw.seed.SetAudioBlockSize(kBlockSize);
     const float sr = hw.seed.AudioSampleRate();
 
-    for(auto &v : voices)
-        v.Init(sr);
-    limiter.Init();
+    // Spread the voices a little across the stereo field
+    for(size_t i = 0; i < kNumVoices; i++)
+        voices[i].Init(sr, (i % 2 ? 0.3f : -0.3f) * (1.f - i / 16.f));
+    limiter[0].Init();
+    limiter[1].Init();
     cpu_meter.Init(sr, hw.seed.AudioBlockSize());
 
     using Log = Logger<LOGGER_EXTERNAL>;
     Log::StartLog(false);
-    Log::PrintLine("Nectar milestone 1: MPE note engine");
+    Log::PrintLine("Nectar milestone 2: full voice");
 
     hw.ClearLeds();
     hw.UpdateLeds();
