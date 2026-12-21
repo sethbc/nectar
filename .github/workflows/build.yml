@@ -1,0 +1,28 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      - name: Unit tests
+        run: make test
+      - name: Build libraries
+        run: make libs -j4
+      - name: Build firmware
+        run: make -j4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nectar-firmware
+          path: build/nectar.bin
