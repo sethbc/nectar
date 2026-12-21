@@ -30,7 +30,7 @@ libs:
 # Host unit tests for the hardware-independent code
 HOST_CXX ?= g++
 .PHONY: test
-HOST_TESTS = note_engine_test
+HOST_TESTS = note_engine_test dsp_test
 test:
 	mkdir -p build/test
 	set -e; for t in $(HOST_TESTS); do \
